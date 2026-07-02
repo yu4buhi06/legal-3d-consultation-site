@@ -1,0 +1,949 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <title>3D法律相談シミュレーター</title>
+  <meta name="description" content="司法試験・予備試験レベルの複雑な法律相談を3Dアニメーションで再生するモバイル最適化サイト" />
+  <style>
+    :root {
+      --bg: #0d1827;
+      --panel: rgba(13, 24, 39, .86);
+      --panel2: rgba(251, 242, 226, .96);
+      --ink: #f7efe2;
+      --muted: #c9b68b;
+      --accent: #d7b36b;
+      --accent2: #2e4367;
+      --success: #2d6d43;
+      --danger: #913f46;
+      --shadow: 0 16px 40px rgba(0,0,0,.35);
+      --radius: 22px;
+      font-family: -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Hiragino Kaku Gothic ProN", "Yu Gothic", "Noto Sans JP", Meiryo, sans-serif;
+    }
+
+    * { box-sizing: border-box; }
+    html, body { margin: 0; width: 100%; height: 100%; overflow: hidden; background: var(--bg); color: var(--ink); }
+    button, select { font: inherit; -webkit-tap-highlight-color: transparent; }
+    body { overscroll-behavior: none; }
+
+    #app {
+      position: fixed;
+      inset: 0;
+      display: grid;
+      grid-template-rows: 1fr auto;
+      background: radial-gradient(circle at 30% 12%, #2a261c 0%, #151d25 38%, #091323 100%);
+    }
+
+    #sceneWrap {
+      position: relative;
+      min-height: 0;
+      overflow: hidden;
+    }
+
+    #scene {
+      position: absolute;
+      inset: 0;
+    }
+
+    .hud {
+      position: absolute;
+      top: max(12px, env(safe-area-inset-top));
+      left: clamp(12px, 4vw, 28px);
+      right: clamp(12px, 4vw, 28px);
+      z-index: 10;
+      pointer-events: none;
+    }
+
+    .subjectBadge {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 10px 14px;
+      border-radius: 8px;
+      background: linear-gradient(135deg, #d8b573, #b9904d);
+      color: #172235;
+      font-weight: 900;
+      box-shadow: var(--shadow);
+    }
+
+    .titleLine {
+      margin-top: 14px;
+      font-size: clamp(20px, 5vw, 32px);
+      font-weight: 900;
+      line-height: 1.2;
+      text-shadow: 0 2px 12px rgba(0,0,0,.55);
+      max-width: min(760px, calc(100vw - 160px));
+    }
+
+    .refs {
+      margin-top: 8px;
+      color: var(--muted);
+      font-weight: 700;
+      font-size: clamp(13px, 3.5vw, 18px);
+      max-width: min(780px, calc(100vw - 130px));
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .progressRow {
+      margin-top: 16px;
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      color: rgba(255,255,255,.82);
+      font-size: clamp(14px, 3.8vw, 20px);
+      max-width: min(900px, calc(100vw - 40px));
+    }
+
+    .progressTrack {
+      flex: 1;
+      height: 6px;
+      border-radius: 999px;
+      background: rgba(255,255,255,.16);
+      overflow: hidden;
+      min-width: 80px;
+    }
+
+    .progressFill { height: 100%; width: 0%; background: linear-gradient(90deg, var(--accent), #f2d89b); }
+
+    .cameraControls {
+      position: absolute;
+      top: max(112px, calc(env(safe-area-inset-top) + 86px));
+      right: clamp(10px, 3vw, 28px);
+      z-index: 12;
+      display: grid;
+      gap: 10px;
+    }
+
+    .cameraBtn {
+      border: 1px solid rgba(255,255,255,.18);
+      color: #fff;
+      background: rgba(32, 48, 78, .92);
+      border-radius: 999px;
+      padding: 10px 16px;
+      min-width: 116px;
+      font-weight: 900;
+      box-shadow: 0 8px 24px rgba(0,0,0,.23);
+      cursor: pointer;
+    }
+    .cameraBtn.active, .cameraBtn:active { background: var(--accent); color: #192235; }
+
+    .bubble {
+      position: absolute;
+      z-index: 11;
+      width: min(560px, calc(100vw - 40px));
+      max-height: min(36vh, 330px);
+      overflow: auto;
+      left: 50%;
+      top: 44%;
+      transform: translate(-50%, -50%);
+      padding: 18px 22px 20px;
+      color: #432616;
+      background: var(--panel2);
+      border: 2px solid rgba(178, 99, 49, .75);
+      border-radius: 26px;
+      box-shadow: var(--shadow);
+      line-height: 1.62;
+      font-weight: 700;
+      transition: left .18s ease, top .18s ease, transform .18s ease;
+    }
+
+    .bubble::after {
+      content: "";
+      position: absolute;
+      left: 50%;
+      bottom: -18px;
+      transform: translateX(-50%);
+      border: 18px solid transparent;
+      border-top-color: var(--panel2);
+      border-bottom: 0;
+      filter: drop-shadow(0 5px 3px rgba(0,0,0,.13));
+    }
+
+    .bubbleRole { color: #a05531; font-weight: 900; margin-bottom: 8px; display: flex; align-items: center; gap: 8px; }
+    .bubbleText { font-size: clamp(17px, 4.8vw, 26px); letter-spacing: .02em; }
+
+    .bottomPanel {
+      z-index: 20;
+      padding: 16px clamp(12px, 4vw, 28px) max(18px, env(safe-area-inset-bottom));
+      background: linear-gradient(180deg, rgba(9,19,35,.88), rgba(9,19,35,.98));
+      border-top: 1px solid rgba(255,255,255,.12);
+      box-shadow: 0 -14px 40px rgba(0,0,0,.32);
+    }
+
+    .selectRow {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) auto;
+      gap: 12px;
+      align-items: center;
+    }
+
+    #subjectSelect {
+      width: 100%;
+      color: #fff;
+      background: rgba(42, 66, 108, .9);
+      border: 1px solid rgba(255,255,255,.22);
+      border-radius: 18px;
+      padding: 14px 18px;
+      font-weight: 900;
+      min-height: 58px;
+      outline: none;
+    }
+
+    .newBtn, .playBtn, .transcriptBtn {
+      border: 0;
+      border-radius: 18px;
+      padding: 14px 18px;
+      min-height: 58px;
+      font-weight: 900;
+      cursor: pointer;
+      box-shadow: 0 8px 24px rgba(0,0,0,.25);
+    }
+
+    .newBtn { background: var(--success); color: white; min-width: 140px; }
+    .playBtn { background: var(--accent); color: #172235; min-width: 124px; }
+    .transcriptBtn { background: rgba(42, 66, 108, .95); color: white; border: 1px solid rgba(255,255,255,.2); min-width: 124px; }
+
+    .speedRow {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      overflow-x: auto;
+      padding: 16px 0 0;
+      scrollbar-width: none;
+    }
+    .speedRow::-webkit-scrollbar { display: none; }
+    .speedLabel { flex: 0 0 auto; color: var(--accent); font-weight: 900; }
+    .speedBtn {
+      flex: 0 0 auto;
+      border: 1px solid rgba(255,255,255,.20);
+      border-radius: 999px;
+      background: rgba(20,33,53,.9);
+      color: rgba(255,255,255,.88);
+      font-weight: 900;
+      min-width: 74px;
+      padding: 12px 16px;
+      cursor: pointer;
+    }
+    .speedBtn.active { background: var(--accent); color: #172235; border-color: transparent; }
+
+    .actionRow {
+      display: flex;
+      gap: 12px;
+      padding-top: 16px;
+    }
+
+    .drawerMask {
+      position: fixed;
+      inset: 0;
+      z-index: 40;
+      background: rgba(0,0,0,.42);
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity .2s ease;
+    }
+    .drawerMask.open { opacity: 1; pointer-events: auto; }
+
+    .drawer {
+      position: fixed;
+      z-index: 41;
+      left: 0;
+      right: 0;
+      bottom: 0;
+      max-height: min(72vh, 780px);
+      transform: translateY(105%);
+      transition: transform .22s ease;
+      background: #fff7ec;
+      color: #2a2119;
+      border-radius: 28px 28px 0 0;
+      box-shadow: 0 -20px 50px rgba(0,0,0,.36);
+      overflow: hidden;
+      display: grid;
+      grid-template-rows: auto 1fr;
+    }
+    .drawer.open { transform: translateY(0); }
+    .drawerHead {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 18px 20px;
+      border-bottom: 1px solid #ead9c5;
+      font-weight: 900;
+    }
+    .drawerHead button { border: 0; background: #25365a; color: white; border-radius: 999px; padding: 10px 14px; font-weight: 900; cursor: pointer; }
+    .transcript {
+      overflow: auto;
+      padding: 16px 20px 26px;
+      line-height: 1.65;
+    }
+    .line { padding: 12px 0; border-bottom: 1px dashed rgba(0,0,0,.14); }
+    .speaker { font-weight: 900; color: #9a5432; }
+    .time { color: #777; font-size: 12px; margin-right: 6px; }
+
+    .startCard {
+      position: absolute;
+      z-index: 15;
+      left: 50%;
+      bottom: calc(190px + env(safe-area-inset-bottom));
+      transform: translateX(-50%);
+      width: min(560px, calc(100vw - 36px));
+      padding: 18px 20px;
+      border-radius: var(--radius);
+      background: rgba(13, 24, 39, .82);
+      border: 1px solid rgba(255,255,255,.15);
+      box-shadow: var(--shadow);
+      color: #fff;
+      line-height: 1.62;
+      backdrop-filter: blur(12px);
+    }
+    .startCard b { color: var(--accent); }
+
+    .hidden { display: none !important; }
+
+    @media (max-width: 760px) {
+      .titleLine { max-width: calc(100vw - 136px); }
+      .refs { max-width: calc(100vw - 126px); }
+      .cameraControls { gap: 8px; }
+      .cameraBtn { min-width: 96px; padding: 9px 12px; font-size: 14px; }
+      .bubble { top: 46%; padding: 14px 16px 17px; border-radius: 22px; }
+      .selectRow { grid-template-columns: 1fr; }
+      .newBtn { width: 100%; }
+      .actionRow > button { flex: 1; }
+      .bottomPanel { padding-top: 12px; }
+      .startCard { bottom: calc(250px + env(safe-area-inset-bottom)); }
+    }
+
+    @media (max-height: 700px) {
+      .titleLine { margin-top: 8px; font-size: 20px; }
+      .refs { font-size: 13px; }
+      .progressRow { margin-top: 8px; font-size: 14px; }
+      .cameraControls { top: max(90px, calc(env(safe-area-inset-top) + 72px)); }
+      .bubbleText { font-size: 17px; }
+      .bottomPanel { padding-top: 10px; }
+      .speedRow, .actionRow { padding-top: 10px; }
+      .newBtn, .playBtn, .transcriptBtn, #subjectSelect { min-height: 50px; }
+    }
+  </style>
+</head>
+<body>
+  <div id="app">
+    <main id="sceneWrap" aria-label="3D法律相談シーン">
+      <div id="scene"></div>
+      <section class="hud" aria-live="polite">
+        <div class="subjectBadge" id="subjectBadge">民法</div>
+        <div class="titleLine" id="titleLine">代理権の踰越と錯誤</div>
+        <div class="refs" id="refsLine">根拠：95条・110条・113条・117条</div>
+        <div class="progressRow">
+          <span id="countLine">0 / 0</span>
+          <div class="progressTrack"><div class="progressFill" id="progressFill"></div></div>
+          <span id="durationLine">想定約30分</span>
+        </div>
+      </section>
+
+      <nav class="cameraControls" aria-label="アングル切替">
+        <button class="cameraBtn active" data-camera="front">正面</button>
+        <button class="cameraBtn" data-camera="overhead">俯瞰</button>
+        <button class="cameraBtn" data-camera="lawyer">弁護士側</button>
+        <button class="cameraBtn" data-camera="client">相談者側</button>
+        <button class="cameraBtn" data-camera="auto">自動回転</button>
+      </nav>
+
+      <article class="bubble hidden" id="bubble" aria-live="polite">
+        <div class="bubbleRole" id="bubbleRole">💬 相談者</div>
+        <div class="bubbleText" id="bubbleText"></div>
+      </article>
+
+      <aside class="startCard" id="startCard">
+        <b>新しい事例</b>で、司法試験・予備試験レベルの長い法律相談を生成します。<br />
+        速度を選び、再生すると3Dシーン上に会話が表示されます。会話ボタンで、それまでの発言だけを確認できます。
+      </aside>
+    </main>
+
+    <footer class="bottomPanel">
+      <div class="selectRow">
+        <select id="subjectSelect" aria-label="科目選択">
+          <option value="random">全科目ランダム</option>
+          <option value="civil">民法</option>
+          <option value="company">会社法</option>
+          <option value="civpro">民事訴訟法</option>
+          <option value="criminal">刑法</option>
+          <option value="crimpro">刑事訴訟法</option>
+          <option value="const">憲法</option>
+          <option value="admin">行政法</option>
+        </select>
+        <button class="newBtn" id="newCaseBtn">✦ 新しい事例</button>
+      </div>
+      <div class="speedRow" aria-label="会話スピード">
+        <span class="speedLabel">速度</span>
+        <button class="speedBtn" data-speed="2">2×</button>
+        <button class="speedBtn active" data-speed="3">3×</button>
+        <button class="speedBtn" data-speed="5">5×</button>
+        <button class="speedBtn" data-speed="7">7×</button>
+        <button class="speedBtn" data-speed="10">10×</button>
+        <button class="speedBtn" data-speed="20">20×</button>
+      </div>
+      <div class="actionRow">
+        <button class="playBtn" id="playBtn">▶ 再生</button>
+        <button class="transcriptBtn" id="transcriptBtn">💬 会話</button>
+      </div>
+    </footer>
+  </div>
+
+  <div class="drawerMask" id="drawerMask"></div>
+  <section class="drawer" id="drawer" aria-label="会話ログ">
+    <div class="drawerHead">
+      <span>💬 これまでの会話</span>
+      <button id="closeDrawer">閉じる</button>
+    </div>
+    <div class="transcript" id="transcript"></div>
+  </section>
+
+  <script type="module">
+    import * as THREE from 'https://cdn.jsdelivr.net/npm/three@0.161.0/build/three.module.js';
+
+    const $ = (q) => document.querySelector(q);
+    const sceneEl = $('#scene');
+    const subjectBadge = $('#subjectBadge');
+    const titleLine = $('#titleLine');
+    const refsLine = $('#refsLine');
+    const countLine = $('#countLine');
+    const durationLine = $('#durationLine');
+    const progressFill = $('#progressFill');
+    const bubble = $('#bubble');
+    const bubbleRole = $('#bubbleRole');
+    const bubbleText = $('#bubbleText');
+    const subjectSelect = $('#subjectSelect');
+    const newCaseBtn = $('#newCaseBtn');
+    const playBtn = $('#playBtn');
+    const transcriptBtn = $('#transcriptBtn');
+    const transcript = $('#transcript');
+    const drawer = $('#drawer');
+    const drawerMask = $('#drawerMask');
+    const closeDrawer = $('#closeDrawer');
+    const startCard = $('#startCard');
+
+    const subjects = {
+      civil: {
+        label: '民法',
+        refs: ['95条', '96条', '110条', '113条', '117条', '177条', '415条', '541条', '545条', '562条', '709条'],
+        titles: ['代理権の踰越と錯誤', '他人物売買・解除・損害賠償', '詐欺取消しと第三者保護', '共有不動産の処分と登記', '債務不履行・危険負担・契約不適合'],
+        issues: ['表見代理', '無権代理人責任', '錯誤取消し', '詐欺取消し', '登記の対抗要件', '契約不適合責任', '解除と原状回復', '損害賠償の範囲']
+      },
+      company: {
+        label: '会社法',
+        refs: ['295条', '309条', '356条', '365条', '423条', '429条', '831条', '847条', '199条', '210条'],
+        titles: ['利益相反取引と取締役責任', '募集株式発行差止めと決議瑕疵', '株主総会決議取消しと代表訴訟', '競業取引・忠実義務・損害推定', '自己株式取得と財源規制'],
+        issues: ['特別利害関係', '利益相反取引', '任務懈怠', '第三者責任', '株主総会決議取消し', '募集株式の有利発行', '代表訴訟', '財源規制違反']
+      },
+      civpro: {
+        label: '民事訴訟法',
+        refs: ['115条', '142条', '143条', '246条', '247条', '258条', '338条', '民法505条'],
+        titles: ['一部請求と相殺の抗弁', '既判力の客観的範囲', '訴えの変更と反訴', '弁論主義と釈明権', '確認の利益と将来給付'],
+        issues: ['既判力', '争点効', '一部請求', '相殺の抗弁', '訴えの変更', '反訴', '処分権主義', '弁論主義']
+      },
+      criminal: {
+        label: '刑法',
+        refs: ['38条', '43条', '60条', '65条', '199条', '204条', '208条', '236条', '240条', '246条'],
+        titles: ['共同正犯と承継的共同正犯', '不作為犯と殺人・保護責任者遺棄', '強盗傷人と事後強盗', '詐欺・横領・背任の限界', '因果関係と早すぎた構成要件実現'],
+        issues: ['共同正犯', '幇助', '不作為犯', '因果関係', '故意', '違法性阻却', '強盗傷人', '詐欺罪']
+      },
+      crimpro: {
+        label: '刑事訴訟法',
+        refs: ['197条', '198条', '218条', '220条', '321条', '322条', '326条', '328条'],
+        titles: ['任意捜査の限界と違法収集証拠', '令状による捜索差押え', '逮捕に伴う捜索差押え', '自白法則と補強法則', '伝聞法則と例外'],
+        issues: ['任意捜査', '強制処分法定主義', '令状主義', '逮捕に伴う捜索差押え', '違法収集証拠排除', '自白法則', '伝聞例外', '証拠同意']
+      },
+      const: {
+        label: '憲法',
+        refs: ['13条', '14条', '21条', '22条', '29条', '31条', '76条', '81条'],
+        titles: ['表現の自由と事前規制', '職業選択の自由と許可制', '平等原則と立法裁量', '財産権制約と損失補償', '適正手続と行政処分'],
+        issues: ['表現内容規制', '明確性の原則', '過度広汎性', '職業選択の自由', '平等原則', '財産権', '適正手続', '違憲審査基準']
+      },
+      admin: {
+        label: '行政法',
+        refs: ['行政事件訴訟法3条', '9条', '14条', '25条', '37条の4', '行政手続法5条', '8条', '14条'],
+        titles: ['処分性・原告適格・取消訴訟', '申請拒否処分と理由提示', '行政指導と国家賠償', '義務付け訴訟と仮の義務付け', '公法上の確認訴訟'],
+        issues: ['処分性', '原告適格', '訴えの利益', '出訴期間', '理由提示', '裁量逸脱濫用', '義務付け訴訟', '国家賠償']
+      }
+    };
+
+    const names = ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H'];
+    const assets = ['駅前の土地', '賃貸用マンション', '非上場会社の株式', '医療法人の出資持分', 'AI開発委託契約', '物流倉庫', '飲食店の営業権', '採石場跡地', '古い旅館', '暗号資産管理システム'];
+    const twists = ['直前にメールだけの承認がある', '議事録と録音の内容が食い違う', '第三者が善意を主張している', '解除通知の到達時期に争いがある', '相談者側にも説明不足がある', '監督官庁への届出が未了である', '取締役会を開いた形跡だけがある', '捜査機関の誘導的な発言が録音されている', '社内規程と契約書の優先関係が不明である', '相手方が一部だけ履行済みである'];
+    const evidence = ['委任状', 'LINE履歴', '録音データ', '稟議書', '取締役会議事録', '請求書', '登記事項証明書', '契約書ドラフト', '監視カメラ映像', '供述調書', '行政庁からの通知書', '社内チャット'];
+    const courts = ['地方裁判所', '簡易裁判所', '高等裁判所', '行政庁の審査会', '検察庁', '警察署', '株主総会会場'];
+
+    let scene, camera, renderer, clock, table, lawyer, client, targetCamera, autoRotate = false;
+    let speed = 3;
+    let playing = false;
+    let timer = null;
+    let currentCase = null;
+    let currentIndex = -1;
+    let spoken = [];
+
+    function rand(arr) { return arr[Math.floor(Math.random() * arr.length)]; }
+    function shuffle(arr) { return [...arr].sort(() => Math.random() - .5); }
+    function pickN(arr, n) { return shuffle(arr).slice(0, n); }
+    function randomSubject() {
+      const keys = Object.keys(subjects);
+      return rand(keys);
+    }
+    function formatTime(sec) {
+      const m = Math.floor(sec / 60).toString().padStart(2, '0');
+      const s = Math.floor(sec % 60).toString().padStart(2, '0');
+      return `${m}:${s}`;
+    }
+
+    function makeSignature(data) {
+      return [data.subjectKey, data.title, data.asset, data.partyProblem, data.twist, data.issues.join('|')].join('::');
+    }
+
+    function generateCase(subjectKey) {
+      if (subjectKey === 'random') subjectKey = randomSubject();
+      const sub = subjects[subjectKey];
+      let data;
+      let guard = 0;
+      const seen = JSON.parse(localStorage.getItem('legal3dSeenCases') || '[]');
+      do {
+        const issueCount = 4 + Math.floor(Math.random() * 2);
+        data = {
+          subjectKey,
+          subject: sub.label,
+          title: rand(sub.titles),
+          refs: pickN(sub.refs, Math.min(4 + Math.floor(Math.random() * 3), sub.refs.length)),
+          issues: pickN(sub.issues, issueCount),
+          asset: rand(assets),
+          twist: rand(twists),
+          evidence: pickN(evidence, 5),
+          court: rand(courts),
+          amount: [800, 1200, 3000, 5200, 9000, 15000, 28000][Math.floor(Math.random()*7)],
+          yearGap: [1, 2, 3, 4, 5][Math.floor(Math.random()*5)],
+          partyProblem: rand(['代理人の権限', '取締役の利害関係', '訴訟物の切り分け', '故意と因果関係', '令状の範囲', '規制目的の正当性', '行政庁の裁量判断'])
+        };
+        data.signature = makeSignature(data);
+        guard++;
+      } while (seen.includes(data.signature) && guard < 30);
+
+      seen.unshift(data.signature);
+      localStorage.setItem('legal3dSeenCases', JSON.stringify(seen.slice(0, 250)));
+      data.script = buildScript(data);
+      return data;
+    }
+
+    function openingText(d) {
+      const [e1, e2, e3] = d.evidence;
+      return `相談者${names[0]}です。${names[1]}が「代理人」又は「担当役員」と名乗り、${e1}を持参したので、私は${d.asset}に関する${d.amount}万円規模の契約を進めました。ところが後日、本人側は「${d.partyProblem}に問題があり、契約は無効又は取り消す」と言っています。さらに${d.twist}ため、こちらもどこまで争えるのか分かりません。${e2}と${e3}はありますが、時系列がかなり複雑です。`;
+    }
+
+    function buildSubjectSpecificFact(d, i) {
+      const issue = d.issues[i % d.issues.length];
+      const factBase = {
+        civil: `問題は${issue}です。${names[1]}は契約前から「本人の承諾は取っている」と繰り返していましたが、正式な権限授与の文書は一部しかありません。私は${d.asset}の調査費用を既に支出し、相手方はその後に価格上昇を理由として態度を変えました。`,
+        company: `${issue}が中心です。取締役${names[2]}は会社との間で自分の親族会社を介在させ、${d.asset}に関する取引を通しています。形式上は決議がありますが、招集通知、議事録、利害関係取締役の参加の有無が曖昧です。`,
+        civpro: `${issue}が問題です。前訴では一部だけ請求され、和解協議中に別の債権を相殺に使う話が出ました。訴訟物をどう切るかで既判力・相殺の抗弁・反訴の要否が変わります。`,
+        criminal: `${issue}が問題です。現場では${names[0]}、${names[1]}、${names[2]}が順次関与し、当初の暴行後に別人の行為で結果が重くなりました。誰の故意、共謀、因果関係まで認定できるかが争点です。`,
+        crimpro: `${issue}が中心です。捜査機関は任意同行後に長時間の事情聴取をし、その途中で${d.evidence[0]}を提示させています。令状の記載と差押対象の対応関係、供述の任意性、伝聞例外が争点です。`,
+        const: `${issue}が問題です。条例又は法律は公益目的を掲げていますが、実際には特定の表現・営業・団体活動を萎縮させる効果があります。規制目的、手段の必要性、代替手段の有無を分けて見る必要があります。`,
+        admin: `${issue}が中心です。行政庁は基準を公表しているものの、今回だけ不利益な扱いをしました。処分性、原告適格、理由提示、裁量逸脱濫用を順に検討する必要があります。`
+      };
+      return factBase[d.subjectKey];
+    }
+
+    function lawyerAnalysis(d, i) {
+      const issue = d.issues[i % d.issues.length];
+      const ref = d.refs[i % d.refs.length];
+      const patterns = [
+        `まず${issue}を主争点として切ります。${ref}の条文効果だけを書くと危険で、①要件、②相手方の主張、③こちらの反論事実、④証拠の対応を分ける必要があります。`,
+        `この事案は一見すると${issue}だけですが、実際には時系列が勝負です。いつ権限・故意・処分・決議があったのか、後発事情で治癒又は遮断されるのかを確認します。`,
+        `弱点は、相談者側の認識を裏付ける資料が断片的な点です。ただし、${d.evidence[(i+1)%d.evidence.length]}と${d.evidence[(i+2)%d.evidence.length]}がつながれば、相手方の「知らない」「無効だ」という主張は崩せます。`,
+        `答案化するなら、抽象論を長く書かず、${issue}について短い規範を置き、直後に本件事実を評価します。結論だけ先に決めると、反対利益を落として点を失います。`
+      ];
+      return patterns[i % patterns.length];
+    }
+
+    function clientFollowUp(d, i) {
+      const issue = d.issues[i % d.issues.length];
+      const ev = d.evidence[i % d.evidence.length];
+      const patterns = [
+        `${ev}には相手の発言が残っています。ただ、はっきり「承認する」「許可する」とは書いておらず、「進めてよいと思う」という曖昧な表現です。これで${issue}を基礎づけられますか。`,
+        `相手方は、私が専門家ではないのだから細部まで確認できないはずだと言っています。一方で、私も高額取引なので確認不足だったと攻撃される可能性があります。`,
+        `途中で${names[2]}が入ってきて、「本人には話している」と説明しました。けれど、後で本人は${names[2]}にも権限はなかったと言っています。`,
+        `実は、契約後に一部だけ履行がありました。代金の一部、鍵、資料、又はデータの引渡しがあるので、追認や黙示の承認のように評価できないでしょうか。`
+      ];
+      return patterns[i % patterns.length];
+    }
+
+    function buildScript(d) {
+      const turns = [];
+      let t = 0;
+      const add = (role, text, seconds = 18) => {
+        turns.push({ role, text, at: t, seconds });
+        t += seconds;
+      };
+
+      add('相談者', openingText(d), 42);
+      add('弁護士', `事案を分解します。科目は${d.subject}、中心争点は${d.issues.join('、')}です。最初に事実を時系列で確認し、その後、請求・抗弁・再反論又は構成要件ごとに整理します。`, 36);
+      add('相談者', `関係者は${names.slice(0, 6).join('、')}です。最初の接触から${d.yearGap}年経っており、途中で${d.court}での手続又は交渉も入っています。資料は${d.evidence.join('、')}です。`, 34);
+      add('弁護士', `最初の危険は、資料が多いのに法的に意味のある事実と単なる背景事情が混ざっている点です。今から、発生原因、障害事由、効果、手続選択の順に聞きます。`, 32);
+
+      for (let i = 0; i < 18; i++) {
+        add('相談者', buildSubjectSpecificFact(d, i), 36 + (i % 3) * 8);
+        add('弁護士', lawyerAnalysis(d, i), 30 + (i % 4) * 6);
+        add('相談者', clientFollowUp(d, i), 28 + (i % 2) * 8);
+        add('弁護士', `ここは答案でも実務でも落としやすいです。${d.refs[(i+2)%d.refs.length]}を根拠に、要件を一つずつ事実に対応させます。反対説のように見える主張も、実際には証明責任又は評価根拠事実の問題として処理できます。`, 34);
+      }
+
+      add('相談者', `相手からは、こちらが不利になるような書面案が送られてきました。そこには「一切の請求をしない」「今後異議を述べない」とあります。サインしてから争うことはできますか。`, 34);
+      add('弁護士', `安易に署名してはいけません。清算条項、免責、権利放棄、事実認定の拘束が入ると、後から争う余地が大きく狭まります。少なくとも対象債権、対象事実、留保事項、証拠開示を明記します。`, 38);
+      add('相談者', `裁判になった場合、こちらは何を請求すべきですか。契約の有効確認、代金請求、損害賠償、取消しの無効、差止め、どれを選ぶべきか分かりません。`, 32);
+      add('弁護士', `請求の立て方は、実体法上の効果と手続上の利益で決めます。給付請求で足りるなら確認請求は弱くなります。逆に、処分性や既判力の射程が問題になる場合は、確認又は取消しの選択が重要です。`, 34);
+      add('相談者', `証人になりそうな人が二転三転しています。初めは協力すると言っていたのに、相手会社との取引が残っているので、法廷では曖昧にするかもしれません。`, 30);
+      add('弁護士', `供述依存は危険です。客観証拠、時系列表、送受信履歴、金銭移動、社内決裁、行政庁又は捜査機関の記録で補強します。証人は最後の確認手段で、主戦場にしない方が安全です。`, 36);
+      add('相談者', `最後に、司法試験の問題として出たら、どの順番で書けばよいですか。事実が多すぎて、どこから答案に落とすか迷います。`, 28);
+      add('弁護士', `順番は固定します。①請求又は罪名・訴訟類型、②条文、③要件、④本件事実の評価、⑤反論、⑥結論です。長い事案ほど、事実を全部拾うのではなく、要件に効く事実だけを拾います。`, 34);
+      add('弁護士', `今回の結論は暫定です。勝負になるのは、${d.issues.slice(0,3).join('、')}です。弱点は${d.twist}ことです。代替案は、主位的請求と予備的請求、又は主張の段階分けでリスクを分散することです。`, 42);
+      add('相談者', `分かりました。まず時系列表を作り、${d.evidence.slice(0,3).join('、')}を整理して、相手方の主張に対応する形で再度相談します。`, 26);
+
+      // Scale to approximately 30 minutes simulated time.
+      const total = turns.reduce((a, b) => a + b.seconds, 0);
+      const factor = 1800 / total;
+      let acc = 0;
+      for (const turn of turns) {
+        turn.seconds = Math.max(10, Math.round(turn.seconds * factor));
+        turn.at = acc;
+        acc += turn.seconds;
+      }
+      return turns;
+    }
+
+    function init3D() {
+      scene = new THREE.Scene();
+      scene.fog = new THREE.Fog(0x111827, 9, 26);
+      camera = new THREE.PerspectiveCamera(46, sceneEl.clientWidth / sceneEl.clientHeight, .1, 100);
+      camera.position.set(0, 7.5, 8.8);
+      targetCamera = { pos: new THREE.Vector3(0, 7.5, 8.8), look: new THREE.Vector3(0, .9, 0) };
+
+      renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+      renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+      renderer.setSize(sceneEl.clientWidth, sceneEl.clientHeight);
+      renderer.shadowMap.enabled = true;
+      renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+      sceneEl.appendChild(renderer.domElement);
+
+      clock = new THREE.Clock();
+
+      const ambient = new THREE.AmbientLight(0xf5e7ca, 1.5);
+      scene.add(ambient);
+      const key = new THREE.DirectionalLight(0xffffff, 2.2);
+      key.position.set(-4, 8, 5);
+      key.castShadow = true;
+      key.shadow.mapSize.set(2048, 2048);
+      scene.add(key);
+      const rim = new THREE.PointLight(0xd7b36b, 2.2, 14);
+      rim.position.set(4, 4, -4);
+      scene.add(rim);
+
+      const floor = new THREE.Mesh(
+        new THREE.CylinderGeometry(7.2, 7.2, .08, 96),
+        new THREE.MeshStandardMaterial({ color: 0x514062, roughness: .85 })
+      );
+      floor.receiveShadow = true;
+      scene.add(floor);
+
+      const mat = new THREE.Mesh(
+        new THREE.CylinderGeometry(6.5, 6.5, .04, 96),
+        new THREE.MeshStandardMaterial({ color: 0x6b536f, roughness: .9, transparent: true, opacity: .72 })
+      );
+      mat.position.y = .05;
+      mat.receiveShadow = true;
+      scene.add(mat);
+
+      table = makeTable();
+      scene.add(table);
+      lawyer = makePerson(0x233c68, '弁護士');
+      lawyer.position.set(0, .15, -1.75);
+      lawyer.rotation.y = Math.PI;
+      scene.add(lawyer);
+      client = makePerson(0xa3622e, '相談者');
+      client.position.set(0, .15, 1.75);
+      scene.add(client);
+      scene.add(makeChair(0, .05, -2.55, Math.PI));
+      scene.add(makeChair(0, .05, 2.55, 0));
+
+      const shelves = makeShelves();
+      shelves.position.set(-4.7, .05, -2.8);
+      scene.add(shelves);
+
+      window.addEventListener('resize', onResize);
+      animate();
+    }
+
+    function makeMat(color, rough = .72) {
+      return new THREE.MeshStandardMaterial({ color, roughness: rough });
+    }
+
+    function makeTable() {
+      const g = new THREE.Group();
+      const top = new THREE.Mesh(new THREE.BoxGeometry(3.4, .22, 1.65), makeMat(0xa7723c));
+      top.position.y = 1.02;
+      top.castShadow = true; top.receiveShadow = true;
+      g.add(top);
+      for (const x of [-1.45, 1.45]) for (const z of [-.66, .66]) {
+        const leg = new THREE.Mesh(new THREE.BoxGeometry(.18, 1, .18), makeMat(0x70451f));
+        leg.position.set(x, .5, z);
+        leg.castShadow = true;
+        g.add(leg);
+      }
+      const paper = new THREE.Mesh(new THREE.BoxGeometry(.8, .03, .55), makeMat(0xf7efe2, .55));
+      paper.position.set(-.55, 1.16, .1);
+      paper.rotation.y = .1;
+      paper.castShadow = true;
+      g.add(paper);
+      const laptop = new THREE.Mesh(new THREE.BoxGeometry(.82, .05, .55), makeMat(0x1f2937, .5));
+      laptop.position.set(.55, 1.16, -.08);
+      laptop.rotation.y = -.18;
+      g.add(laptop);
+      return g;
+    }
+
+    function makeChair(x, y, z, ry) {
+      const g = new THREE.Group();
+      const seat = new THREE.Mesh(new THREE.BoxGeometry(1.2, .22, 1.1), makeMat(0x5b371b));
+      seat.position.y = .62;
+      seat.castShadow = true;
+      const back = new THREE.Mesh(new THREE.BoxGeometry(1.2, 1, .22), makeMat(0x4a2e18));
+      back.position.set(0, 1.08, .55);
+      back.castShadow = true;
+      g.add(seat, back);
+      g.position.set(x, y, z);
+      g.rotation.y = ry;
+      return g;
+    }
+
+    function makeArm(color, side) {
+      const group = new THREE.Group();
+      const upper = new THREE.Mesh(new THREE.CylinderGeometry(.08, .08, .58, 16), makeMat(color));
+      upper.rotation.z = side * .35;
+      upper.position.set(side * .35, .04, 0);
+      upper.castShadow = true;
+      const hand = new THREE.Mesh(new THREE.SphereGeometry(.13, 20, 12), makeMat(0xffdca7, .6));
+      hand.position.set(side * .48, -.27, 0);
+      hand.castShadow = true;
+      group.add(upper, hand);
+      return group;
+    }
+
+    function makePerson(color, label) {
+      const g = new THREE.Group();
+      g.userData.label = label;
+      const body = new THREE.Mesh(new THREE.CylinderGeometry(.43, .52, 1.12, 28), makeMat(color));
+      body.position.y = 1.08;
+      body.castShadow = true;
+      const collar = new THREE.Mesh(new THREE.CylinderGeometry(.32, .34, .12, 28), makeMat(0xf8fafc, .5));
+      collar.position.y = 1.69;
+      collar.castShadow = true;
+      const head = new THREE.Mesh(new THREE.SphereGeometry(.36, 32, 20), makeMat(0x6d4a2f, .62));
+      head.position.y = 2.05;
+      head.castShadow = true;
+      const hair = new THREE.Mesh(new THREE.SphereGeometry(.37, 32, 12, 0, Math.PI * 2, 0, Math.PI * .45), makeMat(0x2a1b14, .8));
+      hair.position.y = 2.1;
+      hair.castShadow = true;
+      const leftArm = makeArm(color, -1); leftArm.position.set(-.42, 1.35, .04);
+      const rightArm = makeArm(color, 1); rightArm.position.set(.42, 1.35, .04);
+      g.add(body, collar, head, hair, leftArm, rightArm);
+      g.userData.head = head;
+      g.userData.leftArm = leftArm;
+      g.userData.rightArm = rightArm;
+      return g;
+    }
+
+    function makeShelves() {
+      const g = new THREE.Group();
+      const caseBox = new THREE.Mesh(new THREE.BoxGeometry(1.7, 2.4, .45), makeMat(0x3a291b));
+      caseBox.position.y = 1.2;
+      caseBox.castShadow = true;
+      g.add(caseBox);
+      for (let i = 0; i < 12; i++) {
+        const book = new THREE.Mesh(new THREE.BoxGeometry(.09, .55 + Math.random()*.16, .5), makeMat([0x8f3b3b,0x2c5282,0x366b45,0xb7791f][i%4]));
+        book.position.set(-.72 + i*.13, .55 + Math.floor(i/6)*.72, .04);
+        book.castShadow = true;
+        g.add(book);
+      }
+      return g;
+    }
+
+    function setCameraMode(mode) {
+      autoRotate = false;
+      const presets = {
+        front: [0, 7.4, 8.7],
+        overhead: [0, 10.4, .1],
+        lawyer: [4.9, 4.7, -4.4],
+        client: [-4.9, 4.7, 4.4]
+      };
+      if (mode === 'auto') {
+        autoRotate = true;
+      } else {
+        targetCamera.pos.set(...presets[mode]);
+      }
+      document.querySelectorAll('.cameraBtn').forEach(b => b.classList.toggle('active', b.dataset.camera === mode));
+    }
+
+    function onResize() {
+      camera.aspect = sceneEl.clientWidth / sceneEl.clientHeight;
+      camera.updateProjectionMatrix();
+      renderer.setSize(sceneEl.clientWidth, sceneEl.clientHeight);
+    }
+
+    function animate() {
+      requestAnimationFrame(animate);
+      const elapsed = clock.getElapsedTime();
+      if (autoRotate) {
+        const r = 8.5;
+        targetCamera.pos.set(Math.sin(elapsed * .25) * r, 6.4 + Math.sin(elapsed*.4)*.5, Math.cos(elapsed * .25) * r);
+      }
+      camera.position.lerp(targetCamera.pos, .045);
+      camera.lookAt(targetCamera.look);
+
+      animatePeople(elapsed);
+      updateBubblePosition();
+      renderer.render(scene, camera);
+    }
+
+    function animatePeople(elapsed) {
+      const activeRole = currentIndex >= 0 && currentCase ? currentCase.script[currentIndex]?.role : null;
+      for (const person of [lawyer, client]) {
+        const speaking = person.userData.label === activeRole;
+        const intensity = speaking ? 1 : .25;
+        person.userData.head.position.y = 2.05 + Math.sin(elapsed * 6) * .025 * intensity;
+        person.rotation.z = Math.sin(elapsed * 3.1) * .014 * intensity;
+        const arm = person.userData.rightArm;
+        arm.rotation.x = speaking ? Math.sin(elapsed * 7) * .18 - .18 : 0;
+        arm.rotation.z = speaking ? Math.sin(elapsed * 5) * .08 : 0;
+      }
+    }
+
+    function updateBubblePosition() {
+      if (bubble.classList.contains('hidden') || !currentCase || currentIndex < 0) return;
+      const role = currentCase.script[currentIndex].role;
+      const person = role === '弁護士' ? lawyer : client;
+      const pos = new THREE.Vector3();
+      person.getWorldPosition(pos);
+      pos.y += 2.55;
+      pos.project(camera);
+      const x = (pos.x * .5 + .5) * sceneEl.clientWidth;
+      const y = (-pos.y * .5 + .5) * sceneEl.clientHeight;
+      const bottomLimit = sceneEl.clientHeight - bubble.offsetHeight - 18;
+      const left = Math.max(20 + bubble.offsetWidth/2, Math.min(sceneEl.clientWidth - 20 - bubble.offsetWidth/2, x));
+      const top = Math.max(96, Math.min(bottomLimit, y));
+      bubble.style.left = `${left}px`;
+      bubble.style.top = `${top}px`;
+    }
+
+    function loadCase(subjectKey = subjectSelect.value) {
+      stopPlayback();
+      currentCase = generateCase(subjectKey);
+      currentIndex = -1;
+      spoken = [];
+      subjectBadge.textContent = currentCase.subject;
+      titleLine.textContent = currentCase.title;
+      refsLine.textContent = `根拠：${currentCase.refs.join('・')}`;
+      countLine.textContent = `0 / ${currentCase.script.length}`;
+      durationLine.textContent = `想定約30分(${speed}×)`;
+      progressFill.style.width = '0%';
+      bubble.classList.add('hidden');
+      bubbleText.textContent = '';
+      updateTranscript();
+      startCard.classList.remove('hidden');
+    }
+
+    function playPlayback() {
+      if (!currentCase) loadCase();
+      playing = !playing;
+      playBtn.textContent = playing ? '⏸ 停止' : '▶ 再生';
+      startCard.classList.add('hidden');
+      if (playing) nextTurn();
+      else clearTimeout(timer);
+    }
+
+    function stopPlayback() {
+      playing = false;
+      playBtn.textContent = '▶ 再生';
+      clearTimeout(timer);
+      timer = null;
+    }
+
+    function nextTurn() {
+      clearTimeout(timer);
+      if (!playing || !currentCase) return;
+      currentIndex++;
+      if (currentIndex >= currentCase.script.length) {
+        stopPlayback();
+        return;
+      }
+      const turn = currentCase.script[currentIndex];
+      spoken.push(turn);
+      renderTurn(turn);
+      updateTranscript();
+      timer = setTimeout(nextTurn, Math.max(650, (turn.seconds * 1000) / speed));
+    }
+
+    function renderTurn(turn) {
+      bubble.classList.remove('hidden');
+      bubbleRole.textContent = `💬 ${turn.role}`;
+      bubbleText.textContent = turn.text;
+      countLine.textContent = `${currentIndex + 1} / ${currentCase.script.length}`;
+      progressFill.style.width = `${((currentIndex + 1) / currentCase.script.length) * 100}%`;
+      durationLine.textContent = `${formatTime(turn.at)} / 30:00 (${speed}×)`;
+      updateBubblePosition();
+    }
+
+    function updateTranscript() {
+      if (!currentCase || spoken.length === 0) {
+        transcript.innerHTML = '<p>まだ会話はありません。再生後、ここに弁護士と相談者の発言だけが表示されます。</p>';
+        return;
+      }
+      transcript.innerHTML = spoken.map((t) => `<div class="line"><span class="time">${formatTime(t.at)}</span><span class="speaker">${t.role}</span><br>${escapeHtml(t.text)}</div>`).join('');
+      transcript.scrollTop = transcript.scrollHeight;
+    }
+
+    function escapeHtml(s) {
+      return s.replace(/[&<>'"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;',"'":'&#39;','"':'&quot;'}[c]));
+    }
+
+    function openTranscript() {
+      updateTranscript();
+      drawer.classList.add('open');
+      drawerMask.classList.add('open');
+    }
+    function closeTranscript() {
+      drawer.classList.remove('open');
+      drawerMask.classList.remove('open');
+    }
+
+    document.querySelectorAll('.speedBtn').forEach(btn => {
+      btn.addEventListener('click', () => {
+        speed = Number(btn.dataset.speed);
+        document.querySelectorAll('.speedBtn').forEach(b => b.classList.toggle('active', b === btn));
+        durationLine.textContent = currentIndex >= 0 && currentCase ? `${formatTime(currentCase.script[currentIndex].at)} / 30:00 (${speed}×)` : `想定約30分(${speed}×)`;
+        if (playing && currentCase && currentIndex >= 0) {
+          clearTimeout(timer);
+          const turn = currentCase.script[currentIndex];
+          timer = setTimeout(nextTurn, Math.max(650, (turn.seconds * 1000) / speed));
+        }
+      });
+    });
+
+    document.querySelectorAll('.cameraBtn').forEach(btn => btn.addEventListener('click', () => setCameraMode(btn.dataset.camera)));
+    playBtn.addEventListener('click', playPlayback);
+    newCaseBtn.addEventListener('click', () => loadCase());
+    transcriptBtn.addEventListener('click', openTranscript);
+    closeDrawer.addEventListener('click', closeTranscript);
+    drawerMask.addEventListener('click', closeTranscript);
+    subjectSelect.addEventListener('change', () => loadCase(subjectSelect.value));
+
+    init3D();
+    loadCase('random');
+  </script>
+</body>
+</html>
